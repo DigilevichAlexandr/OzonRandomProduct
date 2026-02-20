@@ -91,6 +91,10 @@ a:hover {
   color: #cb3a3a;
 }
 
+.message--info {
+  color: #2a66d9;
+}
+
 .result {
   margin-top: 8px;
   display: grid;

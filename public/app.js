@@ -1,29 +1,7 @@
-const CATALOG = [
-  { title: "Беспроводные наушники TWS", price: 1990, query: "беспроводные наушники tws" },
-  { title: "Портативная колонка Bluetooth", price: 3290, query: "портативная колонка bluetooth" },
-  { title: "Смарт-часы", price: 4590, query: "смарт часы" },
-  { title: "Механическая клавиатура", price: 5490, query: "механическая клавиатура" },
-  { title: "Игровая мышь", price: 1790, query: "игровая мышь" },
-  { title: "Пауэрбанк 20000 mAh", price: 2490, query: "пауэрбанк 20000 mah" },
-  { title: "Увлажнитель воздуха", price: 2890, query: "увлажнитель воздуха" },
-  { title: "Электрическая зубная щетка", price: 2390, query: "электрическая зубная щетка" },
-  { title: "Робот-пылесос", price: 13990, query: "робот пылесос" },
-  { title: "Фен с ионизацией", price: 3590, query: "фен с ионизацией" },
-  { title: "Капсульная кофемашина", price: 10990, query: "капсульная кофемашина" },
-  { title: "Плед микрофибра", price: 1290, query: "плед микрофибра" },
-  { title: "Сковорода с антипригарным покрытием", price: 2190, query: "сковорода антипригарная" },
-  { title: "Набор контейнеров для еды", price: 990, query: "набор контейнеров для еды" },
-  { title: "Фитнес-резинки набор", price: 790, query: "фитнес резинки набор" },
-  { title: "Коврик для йоги", price: 1690, query: "коврик для йоги" },
-  { title: "Монитор 27 дюймов", price: 17990, query: "монитор 27 дюймов" },
-  { title: "Внешний SSD 1TB", price: 8990, query: "внешний ssd 1tb" },
-  { title: "Веб-камера Full HD", price: 2590, query: "веб камера full hd" },
-  { title: "Настольная LED-лампа", price: 1490, query: "настольная led лампа" }
-];
-
 const money = new Intl.NumberFormat("ru-RU");
 
 const form = document.getElementById("price-form");
+const searchQueryInput = document.getElementById("search-query");
 const minPriceInput = document.getElementById("min-price");
 const maxPriceInput = document.getElementById("max-price");
 const message = document.getElementById("message");
@@ -34,51 +12,55 @@ const resultLink = document.getElementById("result-link");
 
 function clearMessage() {
   message.textContent = "";
+  message.className = "message";
 }
 
-function showMessage(text) {
+function showMessage(text, type = "error") {
   message.textContent = text;
+  message.className = `message message--${type}`;
 }
 
 function hideResult() {
   result.classList.add("hidden");
 }
 
-function buildOzonSearchLink(product, minPrice, maxPrice) {
-  const params = new URLSearchParams({
-    text: product.query,
-    currency_price: `${minPrice}.000;${maxPrice}.000`
-  });
-
-  return `https://www.ozon.ru/search/?${params.toString()}`;
-}
-
-function showProduct(product, minPrice, maxPrice) {
+function showProduct(product) {
   resultTitle.textContent = product.title;
   resultPrice.textContent = `${money.format(product.price)} ₽`;
-  resultLink.href = buildOzonSearchLink(product, minPrice, maxPrice);
+  resultLink.href = product.url;
   result.classList.remove("hidden");
 }
 
-function pickRandomProduct(minPrice, maxPrice) {
-  const productsInRange = CATALOG.filter((product) => {
-    return product.price >= minPrice && product.price <= maxPrice;
+async function fetchRandomProduct({ minPrice, maxPrice, query }) {
+  const params = new URLSearchParams({
+    minPrice: String(minPrice),
+    maxPrice: String(maxPrice),
+    query
   });
 
-  if (productsInRange.length === 0) {
-    return null;
+  const response = await fetch(`/api/random-product?${params.toString()}`);
+  const payload = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(payload.error || "Не удалось получить товар.");
   }
 
-  const randomIndex = Math.floor(Math.random() * productsInRange.length);
-  return productsInRange[randomIndex];
+  return payload.product;
 }
 
-form.addEventListener("submit", (event) => {
+form.addEventListener("submit", async (event) => {
   event.preventDefault();
   clearMessage();
 
+  const query = searchQueryInput.value.trim();
   const minPrice = Number(minPriceInput.value);
   const maxPrice = Number(maxPriceInput.value);
+
+  if (query.length === 0) {
+    hideResult();
+    showMessage("Введите поисковый запрос.");
+    return;
+  }
 
   if (!Number.isFinite(minPrice) || !Number.isFinite(maxPrice)) {
     hideResult();
@@ -98,13 +80,15 @@ form.addEventListener("submit", (event) => {
     return;
   }
 
-  const product = pickRandomProduct(minPrice, maxPrice);
+  showMessage("Ищу случайный товар на Ozon...", "info");
+  hideResult();
 
-  if (!product) {
+  try {
+    const product = await fetchRandomProduct({ minPrice, maxPrice, query });
+    clearMessage();
+    showProduct(product);
+  } catch (error) {
     hideResult();
-    showMessage("В этом диапазоне пока нет товаров. Попробуйте расширить диапазон.");
-    return;
+    showMessage(error instanceof Error ? error.message : "Не удалось получить товар с Ozon.");
   }
-
-  showProduct(product, minPrice, maxPrice);
 });
