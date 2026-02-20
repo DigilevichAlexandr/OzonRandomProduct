@@ -285,8 +285,14 @@ async function handleRandomProductApi(request, response, urlObject) {
     const product = await Promise.race([getRandomOzonProduct(params), timeoutPromise]);
     sendJson(response, 200, { product });
   } catch (error) {
+    const rawMessage = error instanceof Error ? error.message : "";
+    const friendlyMessage =
+      /Executable doesn't exist|playwright install/i.test(rawMessage)
+        ? "Не найден Chromium для Playwright. Выполните: npx playwright install chromium"
+        : rawMessage || "Не удалось получить товар с Ozon.";
+
     sendJson(response, 503, {
-      error: error instanceof Error ? error.message : "Не удалось получить товар с Ozon."
+      error: friendlyMessage
     });
   } finally {
     if (timeoutId) {
