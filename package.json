@@ -1,0 +1,17 @@
+{
+  "name": "ozon-random-product",
+  "version": "1.0.0",
+  "description": "Сайт для выбора случайного товара на Ozon по диапазону цен",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "build": "node --check server.js && node --check public/app.js"
+  },
+  "keywords": [
+    "ozon",
+    "random",
+    "price-range"
+  ],
+  "author": "Cursor",
+  "license": "MIT"
+}
