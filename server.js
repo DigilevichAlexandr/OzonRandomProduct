@@ -8,6 +8,9 @@ const PUBLIC_DIR = path.join(__dirname, "public");
 const OZON_BASE_URL = "https://www.ozon.ru";
 const MAX_PRODUCTS_TO_SCAN = 180;
 const BLOCKED_TITLE_PATTERN = /(Доступ ограничен|Antibot Challenge Page|Access denied)/i;
+const DEFAULT_RUB_PER_BYN = 27;
+const RATE_URL = "https://www.cbr-xml-daily.ru/daily_json.js";
+const RATE_TTL_MS = 6 * 60 * 60 * 1000;
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -44,7 +47,51 @@ function parseMoney(value) {
     return null;
   }
 
-  return Math.floor(numericValue);
+  return Math.round(numericValue * 100) / 100;
+}
+
+let rateCache = {
+  rubPerByn: null,
+  fetchedAt: 0
+};
+
+async function getRubPerByn() {
+  const hasFreshCache = rateCache.rubPerByn && Date.now() - rateCache.fetchedAt < RATE_TTL_MS;
+  if (hasFreshCache) {
+    return rateCache.rubPerByn;
+  }
+
+  try {
+    const response = await fetch(RATE_URL, {
+      headers: {
+        "user-agent": "ozon-random-product/1.0"
+      }
+    });
+
+    if (!response.ok) {
+      throw new Error(`rate http ${response.status}`);
+    }
+
+    const payload = await response.json();
+    const value = payload?.Valute?.BYN?.Value;
+    if (!Number.isFinite(value) || value <= 0) {
+      throw new Error("rate parse failed");
+    }
+
+    rateCache = {
+      rubPerByn: value,
+      fetchedAt: Date.now()
+    };
+
+    return rateCache.rubPerByn;
+  } catch {
+    if (rateCache.rubPerByn) {
+      return rateCache.rubPerByn;
+    }
+
+    rateCache = { rubPerByn: DEFAULT_RUB_PER_BYN, fetchedAt: Date.now() };
+    return rateCache.rubPerByn;
+  }
 }
 
 function parseAndValidateSearchParams(urlObject) {
@@ -126,11 +173,11 @@ async function closeBrowser() {
   }
 }
 
-function buildSearchUrl(minPrice, maxPrice, query) {
+function buildSearchUrl(minPriceRub, maxPriceRub, query) {
   const params = new URLSearchParams({
     text: query,
     from_global: "true",
-    currency_price: `${minPrice}.000;${maxPrice}.000`
+    currency_price: `${minPriceRub}.000;${maxPriceRub}.000`
   });
 
   return `${OZON_BASE_URL}/search/?${params.toString()}`;
@@ -243,19 +290,29 @@ async function getRandomOzonProduct({ minPrice, maxPrice, query }) {
   const page = await context.newPage();
 
   try {
-    const searchUrl = buildSearchUrl(minPrice, maxPrice, query);
+    const rubPerByn = await getRubPerByn();
+    const minPriceRub = Math.floor(minPrice * rubPerByn);
+    const maxPriceRub = Math.ceil(maxPrice * rubPerByn);
+    const searchUrl = buildSearchUrl(minPriceRub, maxPriceRub, query);
     await loadSearchPage(page, searchUrl);
     const products = await extractProductsFromPage(page);
 
     const productsInRange = products.filter((product) => {
-      return product.price >= minPrice && product.price <= maxPrice;
+      return product.price >= minPriceRub && product.price <= maxPriceRub;
     });
 
     if (productsInRange.length === 0) {
       throw new Error("По выбранному запросу и диапазону не найдено товаров.");
     }
 
-    return pickRandomItem(productsInRange);
+    const picked = pickRandomItem(productsInRange);
+    return {
+      title: picked.title,
+      url: picked.url,
+      priceRub: picked.price,
+      priceByn: Math.round((picked.price / rubPerByn) * 100) / 100,
+      rubPerByn
+    };
   } finally {
     await page.close().catch(() => {});
   }

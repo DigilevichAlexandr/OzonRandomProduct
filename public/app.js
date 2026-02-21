@@ -1,4 +1,14 @@
-const money = new Intl.NumberFormat("ru-RU");
+const DEFAULT_RUB_PER_BYN = 27;
+const RATE_URL = "https://www.cbr-xml-daily.ru/daily_json.js";
+const RATE_CACHE_KEY = "rub_per_byn_cache_v1";
+const RATE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+const money = new Intl.NumberFormat("ru-BY", {
+  style: "currency",
+  currency: "BYN",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+});
 
 const form = document.getElementById("price-form");
 const searchQueryInput = document.getElementById("search-query");
@@ -11,26 +21,97 @@ const resultPrice = document.getElementById("result-price");
 const resultLink = document.getElementById("result-link");
 
 const FALLBACK_CATALOG = [
-  { title: "Беспроводные наушники TWS", price: 1990, query: "беспроводные наушники tws" },
-  { title: "Портативная колонка Bluetooth", price: 3290, query: "портативная колонка bluetooth" },
-  { title: "Смарт-часы", price: 4590, query: "смарт часы" },
-  { title: "Механическая клавиатура", price: 5490, query: "механическая клавиатура" },
-  { title: "Игровая мышь", price: 1790, query: "игровая мышь" },
-  { title: "Пауэрбанк 20000 mAh", price: 2490, query: "пауэрбанк 20000 mah" },
-  { title: "Увлажнитель воздуха", price: 2890, query: "увлажнитель воздуха" },
-  { title: "Электрическая зубная щетка", price: 2390, query: "электрическая зубная щетка" },
-  { title: "Робот-пылесос", price: 13990, query: "робот пылесос" },
-  { title: "Фен с ионизацией", price: 3590, query: "фен с ионизацией" },
-  { title: "Капсульная кофемашина", price: 10990, query: "капсульная кофемашина" },
-  { title: "Плед микрофибра", price: 1290, query: "плед микрофибра" },
-  { title: "Сковорода антипригарная", price: 2190, query: "сковорода антипригарная" },
-  { title: "Набор контейнеров для еды", price: 990, query: "набор контейнеров для еды" },
-  { title: "Фитнес-резинки набор", price: 790, query: "фитнес резинки набор" },
-  { title: "Коврик для йоги", price: 1690, query: "коврик для йоги" },
-  { title: "Внешний SSD 1TB", price: 8990, query: "внешний ssd 1tb" },
-  { title: "Веб-камера Full HD", price: 2590, query: "веб камера full hd" },
-  { title: "Настольная LED-лампа", price: 1490, query: "настольная led лампа" }
+  { title: "Беспроводные наушники TWS", priceRub: 1990, query: "беспроводные наушники tws" },
+  { title: "Портативная колонка Bluetooth", priceRub: 3290, query: "портативная колонка bluetooth" },
+  { title: "Смарт-часы", priceRub: 4590, query: "смарт часы" },
+  { title: "Механическая клавиатура", priceRub: 5490, query: "механическая клавиатура" },
+  { title: "Игровая мышь", priceRub: 1790, query: "игровая мышь" },
+  { title: "Пауэрбанк 20000 mAh", priceRub: 2490, query: "пауэрбанк 20000 mah" },
+  { title: "Увлажнитель воздуха", priceRub: 2890, query: "увлажнитель воздуха" },
+  { title: "Электрическая зубная щетка", priceRub: 2390, query: "электрическая зубная щетка" },
+  { title: "Робот-пылесос", priceRub: 13990, query: "робот пылесос" },
+  { title: "Фен с ионизацией", priceRub: 3590, query: "фен с ионизацией" },
+  { title: "Капсульная кофемашина", priceRub: 10990, query: "капсульная кофемашина" },
+  { title: "Плед микрофибра", priceRub: 1290, query: "плед микрофибра" },
+  { title: "Сковорода антипригарная", priceRub: 2190, query: "сковорода антипригарная" },
+  { title: "Набор контейнеров для еды", priceRub: 990, query: "набор контейнеров для еды" },
+  { title: "Фитнес-резинки набор", priceRub: 790, query: "фитнес резинки набор" },
+  { title: "Коврик для йоги", priceRub: 1690, query: "коврик для йоги" },
+  { title: "Внешний SSD 1TB", priceRub: 8990, query: "внешний ssd 1tb" },
+  { title: "Веб-камера Full HD", priceRub: 2590, query: "веб камера full hd" },
+  { title: "Настольная LED-лампа", priceRub: 1490, query: "настольная led лампа" }
 ];
+
+function round2(value) {
+  return Math.round(value * 100) / 100;
+}
+
+function readCachedRubPerByn() {
+  try {
+    const raw = localStorage.getItem(RATE_CACHE_KEY);
+    if (!raw) {
+      return null;
+    }
+
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Number.isFinite(parsed.value) || parsed.value <= 0 || !Number.isFinite(parsed.savedAt)) {
+      return null;
+    }
+
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedRubPerByn(value) {
+  try {
+    localStorage.setItem(
+      RATE_CACHE_KEY,
+      JSON.stringify({
+        value,
+        savedAt: Date.now()
+      })
+    );
+  } catch {
+    // ignore
+  }
+}
+
+let rubPerBynMemory = null;
+
+async function getRubPerByn() {
+  if (rubPerBynMemory) {
+    return rubPerBynMemory;
+  }
+
+  const cached = readCachedRubPerByn();
+  const hasFreshCache = cached && Date.now() - cached.savedAt < RATE_CACHE_TTL_MS;
+  if (hasFreshCache) {
+    rubPerBynMemory = cached.value;
+    return rubPerBynMemory;
+  }
+
+  try {
+    const response = await fetch(RATE_URL, { cache: "no-store" });
+    if (!response.ok) {
+      throw new Error("rate fetch failed");
+    }
+
+    const payload = await response.json();
+    const value = payload?.Valute?.BYN?.Value;
+    if (!Number.isFinite(value) || value <= 0) {
+      throw new Error("rate parse failed");
+    }
+
+    rubPerBynMemory = value;
+    writeCachedRubPerByn(value);
+    return rubPerBynMemory;
+  } catch {
+    rubPerBynMemory = cached?.value || DEFAULT_RUB_PER_BYN;
+    return rubPerBynMemory;
+  }
+}
 
 function clearMessage() {
   message.textContent = "";
@@ -46,10 +127,12 @@ function hideResult() {
   result.classList.add("hidden");
 }
 
-function buildOzonSearchLink(query, minPrice, maxPrice) {
+function buildOzonSearchLink(query, minPriceByn, maxPriceByn, rubPerByn) {
+  const minPriceRub = Math.floor(minPriceByn * rubPerByn);
+  const maxPriceRub = Math.ceil(maxPriceByn * rubPerByn);
   const params = new URLSearchParams({
     text: query,
-    currency_price: `${minPrice}.000;${maxPrice}.000`
+    currency_price: `${minPriceRub}.000;${maxPriceRub}.000`
   });
 
   return `https://www.ozon.ru/search/?${params.toString()}`;
@@ -57,7 +140,7 @@ function buildOzonSearchLink(query, minPrice, maxPrice) {
 
 function showProduct(product) {
   resultTitle.textContent = product.title;
-  resultPrice.textContent = `${money.format(product.price)} ₽`;
+  resultPrice.textContent = money.format(product.priceByn);
   resultLink.href = product.url;
   result.classList.remove("hidden");
 }
@@ -76,12 +159,30 @@ async function fetchRandomProduct({ minPrice, maxPrice, query }) {
     throw new Error(payload.error || "Не удалось получить товар.");
   }
 
-  return payload.product;
+  const product = payload.product;
+  if (!product || typeof product !== "object") {
+    throw new Error("Некорректный ответ сервера.");
+  }
+
+  if (Number.isFinite(product.priceByn)) {
+    return product;
+  }
+
+  if (Number.isFinite(product.priceRub)) {
+    const rubPerByn = await getRubPerByn();
+    return { ...product, priceByn: round2(product.priceRub / rubPerByn) };
+  }
+
+  throw new Error("Некорректная цена в ответе сервера.");
 }
 
-function pickRandomFallbackProduct(minPrice, maxPrice, query) {
+async function pickRandomFallbackProduct(minPriceByn, maxPriceByn, query) {
+  const rubPerByn = await getRubPerByn();
+  const minPriceRub = Math.floor(minPriceByn * rubPerByn);
+  const maxPriceRub = Math.ceil(maxPriceByn * rubPerByn);
+
   const productsInRange = FALLBACK_CATALOG.filter((product) => {
-    return product.price >= minPrice && product.price <= maxPrice;
+    return product.priceRub >= minPriceRub && product.priceRub <= maxPriceRub;
   });
 
   if (productsInRange.length === 0) {
@@ -91,8 +192,8 @@ function pickRandomFallbackProduct(minPrice, maxPrice, query) {
   const item = productsInRange[Math.floor(Math.random() * productsInRange.length)];
   return {
     title: item.title,
-    price: item.price,
-    url: buildOzonSearchLink(item.query || query, minPrice, maxPrice)
+    priceByn: round2(item.priceRub / rubPerByn),
+    url: buildOzonSearchLink(item.query || query, minPriceByn, maxPriceByn, rubPerByn)
   };
 }
 
@@ -136,7 +237,7 @@ form.addEventListener("submit", async (event) => {
     clearMessage();
     showProduct(product);
   } catch (error) {
-    const fallback = pickRandomFallbackProduct(minPrice, maxPrice, query);
+    const fallback = await pickRandomFallbackProduct(minPrice, maxPrice, query);
     if (!fallback) {
       hideResult();
       showMessage(error instanceof Error ? error.message : "Не удалось получить товар с Ozon.");
