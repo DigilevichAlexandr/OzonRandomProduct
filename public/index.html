@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Случайный товар на Ozon</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="container">
+      <h1>Случайный товар на Ozon</h1>
+      <p class="subtitle">Выбери диапазон цены — сайт предложит случайный вариант.</p>
+
+      <form id="price-form" class="panel">
+        <label class="field">
+          <span>Поисковый запрос</span>
+          <input id="search-query" type="text" maxlength="100" value="электроника" required />
+        </label>
+
+        <label class="field">
+          <span>Цена от (Br)</span>
+          <input id="min-price" type="number" min="0" step="0.01" value="40" required />
+        </label>
+
+        <label class="field">
+          <span>Цена до (Br)</span>
+          <input id="max-price" type="number" min="0" step="0.01" value="200" required />
+        </label>
+
+        <button type="submit">Подобрать случайный товар</button>
+      </form>
+
+      <section id="message" class="message" aria-live="polite"></section>
+
+      <article id="result" class="result hidden">
+        <h2 id="result-title"></h2>
+        <p class="price" id="result-price"></p>
+        <a id="result-link" target="_blank" rel="noopener noreferrer">Открыть на Ozon</a>
+      </article>
+    </main>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>
